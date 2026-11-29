@@ -195,11 +195,14 @@
       const map = texture(surface);
       this.maps.add(map);
       map.wrapS = map.wrapT = T.RepeatWrapping;
-      map.repeat.set(width / tileWidth, depth / tileDepth);
+      // A tall screen sees more foreground. Add whole tiles to preserve the pattern on the fighting lane.
+      const foreground = 12 * tileDepth;
+      const fullDepth = depth + foreground;
+      map.repeat.set(width / tileWidth, fullDepth / tileDepth);
       const mat = new T.MeshBasicMaterial({map});
-      const mesh = new T.Mesh(new T.PlaneGeometry(width, depth), mat);
+      const mesh = new T.Mesh(new T.PlaneGeometry(width, fullDepth), mat);
       mesh.rotation.x = -Math.PI / 2;
-      mesh.position.set(this.length / 2, elevation, z);
+      mesh.position.set(this.length / 2, elevation, z + foreground / 2);
       this.group.add(mesh);
     }
 

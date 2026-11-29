@@ -7,6 +7,8 @@
   const scoreText=n=>Math.round(n).toString().padStart(6,'0');
   const names={preston:'Preston',yuki:'Yuki'};
   const pressed=new Set(), touch=new Map(), padPrevious=new Map();
+  const fullscreenMedia=window.matchMedia('(display-mode: fullscreen)');
+  let expandedInWindow=false, switchingScreen=false;
   const boundKeys=new Set(['KeyW','KeyA','KeyS','KeyD','KeyF','KeyG','KeyR','KeyH','ShiftLeft','ShiftRight','Space','KeyQ','Digit2','ArrowUp','ArrowLeft','ArrowDown','ArrowRight','KeyJ','KeyK','KeyL','KeyU','KeyI','Escape','KeyP']);
   let match, arena, modal='', modePick='solo', returnToGuide='menu', wantedMode='solo';
   let lastFrame=performance.now(), accumulator=0, hitStop=0, introTime=0, noticeTime=0, noticePriority=0, resultTime=0, stepsSound=0;
@@ -67,7 +69,50 @@
     btn.innerHTML=icon(muted?'mute':'volume')+'<span>Sound '+(muted?'off':'on')+'</span>';
     btn.setAttribute('aria-label',muted?'Turn sound on':'Mute audio');
     btn.setAttribute('aria-pressed',String(muted));
+    const pauseSound=body.querySelector('[data-do="sound"]');
+    if(pauseSound)pauseSound.textContent=btn.getAttribute('aria-label');
     audio?.setMuted(muted);
+  }
+  function nativeFullscreen(){
+    return document.fullscreenElement || document.webkitFullscreenElement;
+  }
+  function canRequestFullscreen(){
+    return document.fullscreenEnabled ?? document.webkitFullscreenEnabled ?? false;
+  }
+  function syncFullscreen(){
+    const native=!!nativeFullscreen();
+    const managedByBrowser=fullscreenMedia.matches && !native && !expandedInWindow;
+    const active=native || expandedInWindow || managedByBrowser;
+    document.documentElement.classList.toggle('fullscreen-layout',active);
+    const button=$('fullscreen');
+    const label=expandedInWindow?'Exit expanded view':active?'Exit full screen':canRequestFullscreen()?'Enter full screen':'Expand game';
+    button.hidden=managedByBrowser;
+    button.title=label;
+    button.setAttribute('aria-label',label);
+    button.querySelector('use').setAttribute('href',active?'#i-collapse':'#i-expand');
+    const pauseButton=body.querySelector('[data-do="fullscreen"]');
+    if(pauseButton){pauseButton.textContent=label;pauseButton.hidden=managedByBrowser;}
+  }
+  async function toggleFullscreen(){
+    if(switchingScreen)return;
+    switchingScreen=true;
+    try{
+      if(nativeFullscreen()){
+        const exit=document.exitFullscreen || document.webkitExitFullscreen;
+        await exit.call(document);
+      }else if(expandedInWindow){
+        expandedInWindow=false;
+      }else{
+        const root=document.documentElement;
+        try{
+          if(!canRequestFullscreen())expandedInWindow=true;
+          else if(root.requestFullscreen)await root.requestFullscreen({navigationUI:'hide'});
+          else await root.webkitRequestFullscreen();
+        }catch{expandedInWindow=true;}
+        if(expandedInWindow)$('live-status').textContent='Game expanded to fit this browser window.';
+      }
+    }catch{$('live-status').textContent='Use your browser’s fullscreen control to exit.';}
+    finally{switchingScreen=false;syncFullscreen();}
   }
   function activateAudio(){audio?.unlock();}
   function clearInput(){
@@ -164,7 +209,10 @@
     if(!match || match.status!=='playing')return;
     audio?.setPaused(true);
     showPanel('pause','STAGE '+stageNumber(match.stage)+' · '+match.data.name.toUpperCase(),'Game paused',
-      '<p>'+match.rules.name+' · '+clockText(match.playSeconds)+' · '+match.defeated+' enemies defeated</p><div class="dialog-actions">'+action('Resume','resume',true)+action('Controls','guide')+action('Leaderboard','scores')+action('Title screen','home')+'</div>');
+      '<p>'+match.rules.name+' · '+clockText(match.playSeconds)+' · '+match.defeated+' enemies defeated</p><div class="dialog-actions">'+
+      action('Resume','resume',true)+action('Controls','guide')+action('Leaderboard','scores')+
+      action($('volume').getAttribute('aria-label'),'sound')+action($('fullscreen').title,'fullscreen')+action('Title screen','home')+'</div>');
+    syncFullscreen();
   }
   function back(){
     sound('select');
@@ -405,6 +453,8 @@
       case 'save-initials':saveInitials();break;
       case 'back':back();break;
       case 'resume':resume();break;
+      case 'fullscreen':toggleFullscreen();break;
+      case 'sound':$('volume').click();break;
       case 'guide':guide();break;
       case 'home':home();$('solo').focus({preventScroll:true});break;
       case 'continue':{const s=checkpoint(wantedMode,difficultyPick);if(s)start(s);else freshMode(wantedMode);break;}
@@ -435,7 +485,7 @@
   }
   const padMotion=new Map(), menuHeld=new Map();
   function menuChoices(){
-    return modal?[...body.querySelectorAll('button[data-do]:not(.close-panel):not(:disabled),input[data-letter]')]:
+    return modal?[...body.querySelectorAll('button[data-do]:not(.close-panel):not(:disabled):not([hidden]),input[data-letter]')]:
       [$('solo'),$('coop'),$('leaderboard'),$('guide'),$('volume'),$('fullscreen')].filter(b=>!b.hidden);
   }
   function moveMenu(choices,dir,vertical){
@@ -539,12 +589,11 @@
   $('leaderboard').onclick=openBoard;
   $('brand').onclick=()=>{if(match?.status==='playing')pause();else if(!match)home();};
   $('volume').onclick=()=>{muted=!muted;write('muted',muted);volumeUI();activateAudio();if(!muted)sound('select');};
-  $('fullscreen').onclick=async()=>{
-    try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen();}
-    catch{$('live-status').textContent='Full screen is unavailable in this browser window.';}
-  };
-  $('fullscreen').hidden=!document.fullscreenEnabled;
-  document.addEventListener('fullscreenchange',()=>{const label=document.fullscreenElement?'Exit full screen':'Enter full screen';$('fullscreen').setAttribute('aria-label',label);$('fullscreen').title=label;});
+  $('fullscreen').onclick=toggleFullscreen;
+  document.addEventListener('fullscreenchange',syncFullscreen);
+  document.addEventListener('webkitfullscreenchange',syncFullscreen);
+  fullscreenMedia.addEventListener?.('change',syncFullscreen);
+  syncFullscreen();
   body.addEventListener('click',event=>{const btn=event.target.closest('button[data-do]');if(btn)buttonHandler(btn.dataset.do);});
   body.addEventListener('focusin',event=>{if(event.target.matches('input[data-letter]'))event.target.select();});
   body.addEventListener('input',event=>{
@@ -557,6 +606,9 @@
   panel.addEventListener('cancel',event=>{event.preventDefault();back();});
   window.addEventListener('keydown',event=>{
     document.body.classList.remove('pad-mode');
+    if(expandedInWindow && !modal && event.code==='Escape'){
+      event.preventDefault();toggleFullscreen();return;
+    }
     if((!match || modal) && event.code.startsWith('Arrow')){
       event.preventDefault();moveMenu(menuChoices(),['ArrowUp','ArrowLeft'].includes(event.code)?-1:1,['ArrowUp','ArrowDown'].includes(event.code));return;
     }

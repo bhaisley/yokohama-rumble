@@ -177,9 +177,10 @@
       const alive=match.team.filter(p=>p.hp>0);
       const center=match.mode==='solo' && match.team[match.leadIndex].hp>0 ? visual(match.team[match.leadIndex],'x','lastX') :
         (alive.length ? alive.reduce((s,p)=>s+visual(p,'x','lastX'),0)/alive.length : match.team[0].x);
-      const goal=Math.max(2.3,Math.min(match.data.length-.6, center+(match.inWave?1.37:1.74)));
-      this.cx+= (goal-this.cx)*(dt===0?1:1-Math.exp(-6*dt));
       const aspect=this.camera.aspect;
+      const lookAhead=Math.min(1,aspect);
+      const goal=Math.max(2.3*lookAhead,Math.min(match.data.length-.6, center+(match.inWave?1.37:1.74)*lookAhead));
+      this.cx+= (goal-this.cx)*(dt===0?1:1-Math.exp(-6*dt));
       const width=Math.max(aspect<1.25?7.25:9,Math.min(19,aspect*5.13));
       match.tether=Math.min(6.3,width*.59);
       const distance=Math.max(9.3, width/(2*Math.tan(29*Math.PI/360)*aspect));
