@@ -2,7 +2,8 @@
   'use strict';
   const YR = window.YR = window.YR || {};
   const THREE = window.THREE;
-  const omitMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const omitMotion = () => motionPreference.matches;
 
   function paintedTexture(kind) {
     const canvas = document.createElement('canvas');
@@ -158,15 +159,25 @@
         this.labels.append(label);this.heals.push({a:e.a,label,age:0});
       }
       if (e.type === 'hit' || e.type === 'hurt' || e.type === 'block') {
-        const p=e.a, big=e.big||e.ko, y=p.kind==='yuki'?.81:p.kind==='boss'?1.39:1.05;
-        this.sprite('spark',p.x-e.dir*.17,p.y+y,p.z+.29,big?1.36:.91,big?.23:.16,
+        const p=e.a, big=e.big||e.ko;
+        const height=YR.foes[p.kind]?.height ?? (p.kind==='yuki'?1.30:1.62);
+        this.sprite('spark',p.x-e.dir*.17,p.y+height*.60,p.z+.29,big?1.36:.91,big?.23:.16,
           {turn:(Math.random()-.5)*.8,drift:.3,color:e.type==='block'?0x9cf9ff:0xffffff});
         if(!omitMotion() && (e.type==='hurt'||e.ko||big)) this.shake=Math.max(this.shake,e.ko?.042:.022);
       }
-      if(e.type==='swing'){
+      if(e.type==='toss' && !omitMotion()){
+        const p=e.target;
+        this.sprite('slash',p.x+e.dir*.20,p.y+YR.foes[p.kind].height*.43,p.z+.25,1.22,.20,
+          {face:e.dir,turn:e.dir*.46,drift:1.8});
+      }
+      if(e.type==='swing' && e.attack!=='throw'){
         const p=e.a, kick=e.attack==='kick';
-        this.sprite('slash',p.x+p.face*(kick?.79:.58),p.y+(p.kind==='yuki'?.73:.93),p.z+.22,kick?1.02:.7,kick?.21:.14,
-          {face:p.face,turn:kick?.25:-.5,spin:p.face*.4});
+        const rising=kick && p.launcher;
+        const size=rising ? 1.25 : kick ? 1.02 : .7;
+        const turn=rising ? p.face*.62 : kick ? .25 : -.5;
+        this.sprite('slash',p.x+p.face*(kick?.79:.58),p.y+(p.kind==='yuki'?.73:.93),p.z+.22,size,kick?.21:.14,
+          {face:p.face,turn,spin:omitMotion()?0:p.face*.4,
+            drift:rising && !omitMotion()?1.6:0});
       }
       if(e.type==='shock' && !omitMotion()) this.shake=.075;
       if(e.type==='turbulence' && !omitMotion()) this.shake=.045;
@@ -198,11 +209,15 @@
         const x=visual(a,'x','lastX'),y=visual(a,'y','lastY'),z=visual(a,'z','lastZ');
         v.root.position.set(x,0,z);v.model.position.y=y;
         v.model.scale.x=v.homeScale*a.face;
+        if (!v.hero && !v.dog) {
+          const tilt=a.flight?.thrown ? .57 : .28;
+          v.model.rotation.z=a.flight && !omitMotion() ? -Math.sign(a.flight.vx)*tilt*Math.min(1,y*1.5) : 0;
+        }
         const blink=v.hero && a.hp>0 && a.invul>.15 && !['hurt','special','super'].includes(a.action) && !omitMotion();
         v.model.visible=!a.vanished && (!blink || Math.floor(a.invul*12)%3!==0);
         v.shadow.scale.set((v.dog?.83:YR.foes[a.kind]?.boss?1.44:1.03)/(1+a.y*.24),v.dog?.46:.63,1);
         YR.Fighters.pose(v.model,{action:a.action,phase:Math.min(1,a.t/(a.duration||1)),time:match.time-(1-alpha)/60+a.id*.137,
-          moving:a.move,variant:a.variant,technique:a.technique,airHeight:a.y,verticalSpeed:a.vy,aerial:a.aerial});
+          moving:a.move,variant:a.variant,technique:a.technique,airHeight:y,verticalSpeed:a.vy,aerial:a.aerial,launcher:a.launcher});
         const tell=a.action==='windup';
         const show=v.hero || (!v.dog && !a.dead && !a.vanished && (tell || (a.hp<a.maxHp && !YR.foes[a.kind]?.boss)));
         v.label.hidden=!show;

@@ -9,7 +9,8 @@
   const pressed=new Set(), touch=new Map(), padPrevious=new Map();
   const fullscreenMedia=window.matchMedia('(display-mode: fullscreen)');
   let expandedInWindow=false, switchingScreen=false;
-  const boundKeys=new Set(['KeyW','KeyA','KeyS','KeyD','KeyF','KeyG','KeyR','KeyH','ShiftLeft','ShiftRight','Space','KeyQ','Digit2','ArrowUp','ArrowLeft','ArrowDown','ArrowRight','KeyJ','KeyK','KeyL','KeyU','KeyI','Escape','KeyP']);
+  const boundKeys=new Set(['KeyW','KeyA','KeyS','KeyD','KeyF','KeyG','KeyT','KeyR','KeyH','ShiftLeft','ShiftRight','Space','KeyQ','Digit2','ArrowUp','ArrowLeft','ArrowDown','ArrowRight','KeyJ','KeyK','KeyO','KeyL','KeyU','KeyI','Escape','KeyP']);
+  const touchDevice=window.matchMedia('(pointer: coarse)');
   let match, arena, modal='', modePick='solo', returnToGuide='menu', wantedMode='solo';
   let lastFrame=performance.now(), accumulator=0, hitStop=0, introTime=0, noticeTime=0, noticePriority=0, resultTime=0, stepsSound=0;
   let hudCache={}, hudRefs={}, muted=read('muted',false)===true;
@@ -52,6 +53,7 @@
     return {...s,score:Math.floor(s.score),lead:s.lead==='yuki'?'yuki':'preston',mode,difficulty};
   }
   function saveStage(next=false) {
+    if(match.practice)return;
     const stage=match.stage+(next?1:0);
     if(!YR.route[stage]) return;
     write(slotKey(match.mode,match.difficulty),{stage,score:next?match.score:match.startingScore,
@@ -129,7 +131,8 @@
     panel.dataset.view=id;
     body.innerHTML=(closable?'<button class="close-panel" aria-label="Close dialog" data-do="back">'+icon('close')+'</button>':'')+
       '<div class="dialog-top">'+kicker+'</div><h2 id="panel-title">'+title+'</h2>'+content+
-      (id==='loading'?'':'<div class="pad-hint">Stick / D-pad to move · A to select'+(closable?' · B to go back':'')+'</div>');
+      (id==='loading'?'':'<div class="pad-hint" data-closable="'+closable+'"></div>');
+    syncPadHints();
     if(!panel.open) panel.showModal();
     panel.scrollTop=0;
     const first=body.querySelector('[data-main]')||body.querySelector('.button,.fighter-pick,button');
@@ -176,42 +179,60 @@
     modePick=mode;
     if(mode==='coop'){
       showPanel('coop','LOCAL CO-OP','Team up',
-        '<p>Player one is <strong>Preston</strong>. Player two is <strong>Yuki</strong>. Share a keyboard, use two gamepads, or give player two a single gamepad.</p>'+
-        keyGrid()+'<div class="dialog-actions">'+action('Start co-op','go-coop',true)+'</div>');
+        '<p>Player one is <strong>Preston</strong>. Player two is <strong>Yuki</strong>. Use two controllers or share a keyboard. With one controller, start with it to play Preston, or start on the keyboard to give the controller to Yuki.</p>'+
+        '<div class="dialog-actions">'+action('Start co-op','go-coop',true)+'</div>'+
+        controlTable(document.body.classList.contains('pad-mode')?'gamepads':'keyboard'));
       return;
     }
     showPanel('select','SOLO RUN','Choose your fighter',
-      '<p>Your sibling fights beside you. Swap with <kbd>Q</kbd> or the controller’s View button.</p>'+
+      '<p>Your sibling fights beside you. Swap with <kbd>Q</kbd> or click the left stick.</p>'+
       '<div class="fighter-picks">'+
       '<button class="fighter-pick" style="--accent:#799caf" data-do="preston" data-main><span class="portrait preston"></span><span class="pick-caption"><b>Preston</b><small>Age 8 · Stronger strikes</small></span></button>'+
       '<button class="fighter-pick" style="--accent:#ff8760" data-do="yuki"><span class="portrait yuki"></span><span class="pick-caption"><b>Yuki</b><small>Age 4 · Faster combos</small></span></button></div>');
   }
-  function keyGrid(){
-    const rows=[['Move','W A S D','↑ ← ↓ →'],['Punch / kick','F / G','J / K'],
-      ['Jump / guard','Space / R','L / U'],['Special','H','I']];
-    return '<div class="guide-grid">'+['Player 1','Player 2'].map((player,i)=>
-      '<section><h3>'+player+'</h3><dl>'+rows.map(r=>'<dt>'+r[0]+'</dt><dd><kbd>'+r[i+1]+'</kbd></dd>').join('')+'</dl></section>').join('')+'</div>';
+  const bindings=[
+    ['Move','Left stick / D-pad','Left stick / D-pad','W A S D','Arrow keys'],
+    ['Punch','X','□ Square','F','J'],['Kick','Y','△ Triangle','G','K'],
+    ['Jump','A','× Cross','Space','L'],['Throw','B','○ Circle','T','O'],
+    ['Guard','LB','L1','R','U'],['Special','RB','R1','H','I'],
+    ['Team super · solo','RT','R2','Shift + H','—'],
+    ['Swap · solo','View / L3','Create, Share / L3','Q','—'],
+    ['Pause','Menu','Options','P / Esc','P / Esc']
+  ];
+  function controlTable(tab){
+    const pad=tab==='gamepads',offset=pad?1:3;
+    return '<table class="controls-table"><thead><tr><th scope="col">Action</th><th scope="col">'+(pad?'Xbox':'Player 1')+
+      '</th><th scope="col">'+(pad?'PlayStation':'Player 2')+'</th></tr></thead><tbody>'+
+      bindings.map(row=>'<tr><th scope="row">'+row[0]+'</th><td>'+row[offset]+'</td><td>'+row[offset+1]+'</td></tr>').join('')+'</tbody></table>';
   }
-  function guide(){
+  function guide(tab){
     activateAudio();sound('select');
     returnToGuide=match?'pause':'menu';
     if(match) audio?.setPaused(true);
-    showPanel('guide','CONTROLS','How to play',keyGrid()+
-      '<div class="guide-more"><p><strong>Controller.</strong> Move through menus with the left stick or D-pad. A selects and B goes back. In a fight, A punches, X kicks, B jumps, LB guards, and Y uses your special. Start pauses. View swaps siblings in solo.</p>'+
-      '<p><strong>Power.</strong> Land hits to fill your meter. Preston’s Thunder Dash cuts a line through a crowd. Yuki’s Cherry Blossom Spin hits enemies on every side. Both moves can clear incoming projectiles.</p>'+
-      '<p><strong>Team super.</strong> When both meters are full, use RB + Y, Shift + H, or the Team super touch button in solo. In co-op, both players press their special within a beat to unleash Sakura Thunderstorm.</p>'+
-      '<p><strong>Survival.</strong> Walk over dropped fruit to heal. Stand beside a fallen sibling for one second to revive them. If both fall together, the run ends.</p>'+
-      '<p><strong>Black belt.</strong> Each sibling earns a belt for clearing a stage without a knockout. Take hits, heal and keep going. Five clean stages earn black belt.</p>'+
-      '<p><strong>Tag in.</strong> Q swaps your solo fighter. Press 2 or Start on a second controller to join a solo run. Landing hits also calls in Shuki and Taco.</p></div>'+
-      '<div class="dialog-actions">'+action('Got it','back',true)+'</div>');
+    const tabs={gamepads:'Gamepads',keyboard:'Keyboard',moves:'Moves'};
+    if(!Object.hasOwn(tabs,tab))tab=document.body.classList.contains('pad-mode')?'gamepads':'moves';
+    const selectors=Object.entries(tabs).map(([key,label])=>'<button class="score-filter" data-do="guide-'+key+
+      '" aria-pressed="'+(tab===key)+'" '+(tab===key?'data-main':'')+'>'+label+'</button>').join('');
+    const moves='<dl class="move-list"><dt>Throw</dt><dd>Get close to a light enemy. Hold left or right and tap Throw to send them into the crowd. Stone Ogres and bosses stay planted.</dd>'+
+      '<dt>Launcher</dt><dd>Punch, punch, then kick to pop a light enemy into the air. Either sibling can land up to two follow-up hits before it lands.</dd>'+
+      '<dt>Specials</dt><dd>Fill your meter to use Preston’s Thunder Dash or Yuki’s Cherry Blossom Spin. With both meters full, use Team super in solo or press Special together in co-op.</dd>'+
+      '<dt>Survival &amp; belts</dt><dd>Grab fruit to heal. Stand beside a fallen sibling for a second to revive them. Each sibling earns black belt by clearing all five stages without a knockout.</dd></dl>';
+    const joining=tab==='gamepads'?'Use the D-pad or left stick in menus. A / Cross selects. B / Circle goes back. A second controller can join a solo run with Menu / Options.':
+      'Press 2 to bring a second player into a solo run. In co-op, press both Special buttons together for the team super.';
+    showPanel('guide','CONTROLS','How to play','<div class="guide-tabs" role="group" aria-label="Control guide">'+selectors+'</div>'+
+      (tab==='moves'?moves:controlTable(tab)+'<p class="guide-tip">'+joining+'</p>')+
+      '<div class="dialog-actions">'+(!match?action('Practice dojo','practice',true):'')+action('Done','back')+'</div>');
   }
-  function pause(){
+  function pause(reason){
     if(!match || match.status!=='playing')return;
     audio?.setPaused(true);
-    showPanel('pause','STAGE '+stageNumber(match.stage)+' · '+match.data.name.toUpperCase(),'Game paused',
-      '<p>'+match.rules.name+' · '+clockText(match.playSeconds)+' · '+match.defeated+' enemies defeated</p><div class="dialog-actions">'+
-      action('Resume','resume',true)+action('Controls','guide')+action('Leaderboard','scores')+
-      action($('volume').getAttribute('aria-label'),'sound')+action($('fullscreen').title,'fullscreen')+action('Title screen','home')+'</div>');
+    const stats=match.practice?match.drills.size+' of 3 practice drills complete':match.rules.name+' · '+clockText(match.playSeconds)+' · '+match.defeated+' enemies defeated';
+    showPanel('pause',match.practice?'PRACTICE DOJO':'STAGE '+stageNumber(match.stage)+' · '+match.data.name.toUpperCase(),'Game paused',
+      '<p class="pause-summary"></p><div class="dialog-actions">'+action('Resume','resume',true)+action('Controls','guide')+
+      (match.practice?action('Reset drills','practice'):action('Leaderboard','scores'))+
+      (match.mode==='solo' && match.team.every(p=>p.hp>0)?action('Swap sibling','swap'):'')+action($('volume').getAttribute('aria-label'),'sound')+
+      action($('fullscreen').title,'fullscreen')+action(match.practice?'Leave dojo':'Title screen','home')+'</div>');
+    body.querySelector('.pause-summary').textContent=typeof reason==='string' && reason?reason:stats;
     syncFullscreen();
   }
   function back(){
@@ -240,7 +261,8 @@
   }
   async function start(options) {
     activateAudio();
-    const roster=[...new Set(['preston','yuki',...YR.route[options.stage||0].waves.flat()])];
+    const foes=options.practice?['zombie']:YR.route[options.stage||0].waves.flat();
+    const roster=[...new Set(['preston','yuki',...foes])];
     if (!YR.IllustratedFighters.isReady(roster)) {
       showPanel('loading','YOKOHAMA RUMBLE','Entering the arena','<p>Loading the fighters for '+YR.route[options.stage||0].name+'…</p>',false);
       const request=body.firstElementChild;
@@ -259,6 +281,7 @@
     try{
       arena=arena||new YR.Arena($('arena'),$('world-labels'));
       match=new YR.Match(options);
+      assignPadsForRun();
       match.entryCharges=match.charges;
       match.playSeconds=0;
       arena.resize();arena.load(match);
@@ -276,16 +299,40 @@
       hudRefs[p.kind]={hp:el.querySelector('.life-rail i'),bar:el.querySelector('.life-rail'),slot:el.querySelector('em'),belt:el.querySelector('.fighter-belt'),
         power:el.querySelector('.power-rail'),state:el.querySelector('.power-state')};
     }
-    $('hud-stage').textContent=match.rules.name.toUpperCase()+' · '+stageNumber(match.stage)+'/05';
-    $('place-line').textContent=match.data.place.toUpperCase();
-    const intro=$('stage-intro');intro.hidden=false;
+    $('viewport').classList.toggle('practice',match.practice);
+    $('dojo-drill').hidden=!match.practice;
+    $('hud-stage').textContent=match.practice?'DOJO DRILLS':match.rules.name.toUpperCase()+' · '+stageNumber(match.stage)+'/05';
+    $('place-line').textContent=match.practice?'PRACTICE DOJO':match.data.place.toUpperCase();
+    const intro=$('stage-intro');intro.hidden=match.practice;
     intro.querySelector('span').textContent='STAGE '+stageNumber(match.stage)+' · '+match.data.name.toUpperCase();
     intro.querySelector('strong').textContent=match.data.title;intro.querySelector('small').textContent=match.data.story;
-    $('live-status').textContent=match.data.title+'. '+match.data.story;
+    $('live-status').textContent=match.practice?'Practice dojo. Move next to a training partner to try a throw.':match.data.title+'. '+match.data.story;
     saveStage();
     audio?.setScene(match.stage,false);audio?.setPaused(false);sound('join');
     updateHUD();
     window.scrollTo(0,0);lastFrame=performance.now();
+  }
+  function practiceDojo(){
+    const previous=match?.practice?match:null;
+    return start({practice:true,stage:4,mode:previous?.mode||'solo',lead:previous?.lead||'preston'});
+  }
+  $('practice').onclick=practiceDojo;
+  function updateDrill(pad){
+    const keys=pad || (touchDevice.matches?{throw:'Throw',punch:'Punch',kick:'Kick'}:{throw:'T',punch:'F',kick:'G'});
+    let title,tip;
+    if(!match.drills.has('throw')){
+      title='Directional throw';tip='Step close. Hold left or right and tap '+keys.throw+'.';
+    }else if(!match.drills.has('launch')){
+      title='Launcher';tip='Tap '+keys.punch+' → '+keys.punch+' → '+keys.kick+' near a training partner.';
+    }else if(!match.drills.has('air')){
+      title='Air follow-up';tip='Launch or toss a partner, then hit them before they land.';
+    }else{
+      title='Drills complete';tip='Keep experimenting, or open Pause to leave the dojo.';
+    }
+    if(hudCache.drill===tip)return;
+    const drill=$('dojo-drill');
+    drill.firstElementChild.textContent=title;drill.lastElementChild.textContent=tip;
+    hudCache.drill=tip;
   }
   function updateHUD(){
     for(const p of match.team){
@@ -301,11 +348,18 @@
       refs.power.classList.toggle('ready',power===100);
       refs.state.textContent=p.linkUntil?'LINK!':power===100?'READY':'PWR '+power+'%';
     }
-    if(hudCache.score!==match.score){$('hud-score').textContent=scoreText(match.score);hudCache.score=match.score;}
+    const score=match.practice?match.drills.size+' / 3':scoreText(match.score);
+    if(hudCache.score!==score){$('hud-score').textContent=score;hudCache.score=score;}
     const meter=match.dogs.length?100:Math.round(match.dogPower);
     if(hudCache.meter!==meter){$('dog-meter').querySelector('b').style.width=meter+'%';hudCache.meter=meter;}
-    if(hudCache.combo!==match.combo){
-      $('combo').hidden=match.combo<3;$('combo').querySelector('strong').textContent=match.combo;hudCache.combo=match.combo;
+    const trick=match.time<match.trickUntil?match.trickLabel:'';
+    if(hudCache.combo!==match.combo || hudCache.trick!==trick){
+      const combo=$('combo');
+      combo.hidden=match.combo<3 && !trick;
+      combo.querySelector('strong').textContent=match.combo;
+      combo.querySelector('strong').hidden=combo.querySelector('span').hidden=match.combo<3;
+      $('move-callout').textContent=trick;$('move-callout').hidden=!trick;
+      hudCache.combo=match.combo;hudCache.trick=trick;
     }
     const boss=match.enemies.find(e=>YR.foes[e.kind].boss && !e.dead);
     $('boss-bar').hidden=!boss;
@@ -315,9 +369,11 @@
       match.inWave?(boss?'BOSS BOUT':match.assaultRemaining>0?'HOLD OUT · '+Math.ceil(match.assaultRemaining)+'s':'ROUND '+(match.gate+1)+' / '+match.data.waves.length+' · '+match.remainingEnemies+' LEFT'):
       'GO  →  '+match.data.exit.toUpperCase();
     if(hudCache.objective!==obj){$('objective').textContent=obj;hudCache.objective=obj;}
-    const pad=document.body.classList.contains('pad-mode');
-    const hint=match.superReady?(match.mode==='coop'?'BOTH PRESS SPECIAL · TEAM SUPER':(pad?'RB + Y':'SHIFT + H')+' · TEAM SUPER'):
-      pad?'A Punch · X Kick · B Jump · Y Special · Start Pause':'F Punch · G Kick · Space Jump · H Special · Esc Pause';
+    const pad=document.body.classList.contains('pad-mode')?padLabels():null;
+    if(match.practice)updateDrill(pad);
+    const hint=match.superReady?(match.mode==='coop'?'BOTH PRESS SPECIAL · TEAM SUPER':(pad?pad.super:'SHIFT + H')+' · TEAM SUPER'):
+      pad?[pad.punch+' Punch',pad.kick+' Kick',pad.jump+' Jump',pad.throw+' Throw',pad.special+' Special',pad.pause+' Pause'].join(' · '):
+      'F Punch · G Kick · Space Jump · T Throw · H Special · Esc Pause';
     if(hudCache.hint!==hint){$('playing-controls').textContent=hint;hudCache.hint=hint;}
     $('viewport').classList.toggle('super-ready',match.superReady);
   }
@@ -359,7 +415,7 @@
       case 'swap':sound('select');note('YOU ARE '+names[e.kind].toUpperCase(),.8);break;
       case 'join':{
         const old=slotKey('solo',match.difficulty);
-        if(read(old,null)?.runId===match.runId)write(old,null);
+        if(!match.practice && read(old,null)?.runId===match.runId)write(old,null);
         sound('join');saveStage();note('PLAYER 2 JOINED  ·  YUKI',1.2);break;
       }
       case 'clear':{
@@ -444,6 +500,7 @@
       '<div class="dialog-actions">'+(final?action('Return to title','home',true)+action('Leaderboard','scores'):action('Next · '+YR.route[match.stage+1].name+' '+icon('arrow'),'next',true)+action('Title screen','home'))+'</div>',false);
   }
   function buttonHandler(command){
+    if(command.startsWith('guide-')){guide(command.slice(6));return;}
     if(command.startsWith('difficulty-')){chooseDifficulty(command.slice(11));return;}
     if(command.startsWith('board-mode-')){boardMode=command.slice(11);write('leaderboard-mode',boardMode);showBoard(command);return;}
     if(command.startsWith('board-difficulty-')){boardDifficulty=command.slice(17);showBoard(command);return;}
@@ -456,6 +513,8 @@
       case 'fullscreen':toggleFullscreen();break;
       case 'sound':$('volume').click();break;
       case 'guide':guide();break;
+      case 'practice':practiceDojo();break;
+      case 'swap':match.swap();resume();break;
       case 'home':home();$('solo').focus({preventScroll:true});break;
       case 'continue':{const s=checkpoint(wantedMode,difficultyPick);if(s)start(s);else freshMode(wantedMode);break;}
       case 'fresh':freshMode(wantedMode);break;
@@ -466,27 +525,52 @@
       case 'new-run':{const mode=match.mode;home();selectMode(mode);break;}
     }
   }
-  function touchHeld(value){return [...touch.values()].includes(value);}
+  const controllers=YR.Controllers, buttons=controllers.buttons, seats=new controllers.Seats();
+  const padMotion=new Map(), menuHeld=new Map();
+  let activePadId='', lastMenuConfirmIndex=null, connectedPads=[];
+  const keySets=[
+    {left:'KeyA',right:'KeyD',up:'KeyW',down:'KeyS',punch:'KeyF',kick:'KeyG',jump:'Space',guard:'KeyR',throw:'KeyT',special:'KeyH'},
+    {left:'ArrowLeft',right:'ArrowRight',up:'ArrowUp',down:'ArrowDown',punch:'KeyJ',kick:'KeyK',jump:'KeyL',guard:'KeyU',throw:'KeyO',special:'KeyI'}
+  ];
+  function touchHeld(action){
+    for(const held of touch.values())if(held===action)return true;
+    return false;
+  }
   function inputFor(slot,pad){
-    const k=code=>pressed.has(code), t=button=>slot===0 && touchHeld(button);
-    const b=n=>!!pad && !menuHeld.get(pad.index)?.has(n) && (pad.buttons[n]?.pressed || pad.buttons[n]?.value>.55);
-    const axis=n=>Math.abs(pad?.axes[n]||0)>.2?pad.axes[n]:0;
-    const codes=slot===0?['KeyA','KeyD','KeyW','KeyS','KeyF','KeyG','Space','KeyR']:['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','KeyJ','KeyK','KeyL','KeyU'];
-    const left=k(codes[0])||b(14)||t('left'),right=k(codes[1])||b(15)||t('right');
-    const up=k(codes[2])||b(12)||t('up'),down=k(codes[3])||b(13)||t('down');
-    const special=k(slot===0?'KeyH':'KeyI')||t('special')||b(3);
-    return {x:(Number(right)-Number(left))||axis(0),z:(Number(down)-Number(up))||axis(1),special,
-      super:t('super') || (special && (b(5)||(slot===0 && (k('ShiftLeft')||k('ShiftRight'))))),
-      punch:k(codes[4])||t('punch')||b(0),kick:k(codes[5])||t('kick')||b(2),jump:k(codes[6])||t('jump')||b(1),
-      guard:k(codes[7])||t('guard')||b(4)};
+    const input=controllers.combat(pad,menuHeld.get(pad?.index));
+    const keys=keySets[slot], down=action=>pressed.has(keys[action]) || (slot===0 && touchHeld(action));
+    const left=down('left'),right=down('right'),up=down('up'),back=down('down');
+    if(left||right)input.x=Number(right)-Number(left);
+    if(up||back)input.z=Number(back)-Number(up);
+    for(const action of ['jump','punch','kick','throw','guard','special'])input[action] ||= down(action);
+    const keyboardSuper=slot===0 && pressed.has(keys.special) && (pressed.has('ShiftLeft')||pressed.has('ShiftRight'));
+    input.super=match.mode==='solo' && (input.super || keyboardSuper || (slot===0 && touchHeld('super')));
+    return input;
   }
   function gamepads(){
     try{return Array.from(navigator.getGamepads?.()||[]).filter(p=>p?.connected);}catch{return [];}
   }
-  const padMotion=new Map(), menuHeld=new Map();
+  function assignPadsForRun(){
+    seats.start(match.runId,match.mode,gamepads(),lastMenuConfirmIndex);
+  }
+  function padLabels(){
+    const host=match&&!modal&&seats.slots[0]?.connected?seats.slots[0].id:'';
+    return controllers.labels(host || activePadId || connectedPads[0]?.id);
+  }
+  function syncPadHints(){
+    const labels=padLabels();
+    const hint=body.querySelector('.pad-hint');
+    if(hint)hint.textContent='Stick / D-pad to move · '+labels.confirm+' to select'+(hint.dataset.closable==='true'?' · '+labels.back+' to go back':'');
+    const initials=body.querySelector('.initial-pad');
+    if(initials)initials.textContent='Left and right pick a letter. Up and down change it. '+labels.confirm+' advances.';
+    for(const el of body.querySelectorAll('[data-pad]')){
+      const label=labels[el.dataset.pad];
+      if(label)el.textContent=label;
+    }
+  }
   function menuChoices(){
     return modal?[...body.querySelectorAll('button[data-do]:not(.close-panel):not(:disabled):not([hidden]),input[data-letter]')]:
-      [$('solo'),$('coop'),$('leaderboard'),$('guide'),$('volume'),$('fullscreen')].filter(b=>!b.hidden);
+      [$('solo'),$('coop'),$('practice'),$('leaderboard'),$('guide'),$('volume'),$('fullscreen')].filter(b=>b&&!b.hidden);
   }
   function moveMenu(choices,dir,vertical){
     const el=document.activeElement;
@@ -506,47 +590,80 @@
     const i=choices.indexOf(document.activeElement);
     const next=i<0?(step<0?choices.length-1:0):(i+step+choices.length)%choices.length;
     choices[next].focus({preventScroll:true});
-    if(modal)choices[next].scrollIntoView({block:'nearest',inline:'nearest'});
+    choices[next].scrollIntoView({block:'nearest',inline:'nearest'});
   }
   function padCommands(pads,now){
-    for(const [i,pad] of pads.entries()){
-      const current=Array.from(pad.buttons,b=>b.pressed || b.value>.55);
-      const before=padPrevious.get(pad.index)||[];
+    connectedPads=pads;
+    if(!match)seats.runId=null;
+    const lost=match?seats.refresh(pads):[];
+    const disconnected=lost.length>0 && match?.status==='playing' && !modal;
+    if(disconnected)pause('Player '+(lost[0]+1)+'’s controller disconnected. Reconnect it or resume with the keyboard.');
+    if(activePadId && !pads.some(p=>p.id===activePadId)){
+      activePadId='';
+      if(!pads.length)document.body.classList.remove('pad-mode');
+      syncPadHints();
+    }
+    const inMenu=!match||!!modal;
+    let menuActionTaken=disconnected;
+    for(const pad of pads){
+      const current=Array.from(pad.buttons,controllers.isDown);
+      const previous=padPrevious.get(pad.index);
+      const before=previous && previous.id===pad.id?previous.down:[];
       const edge=n=>current[n]&&!before[n];
-      padPrevious.set(pad.index,current);
-      let held=menuHeld.get(pad.index);
-      if(!held){held=new Set();menuHeld.set(pad.index,held);}
-      for(const n of held)if(!current[n])held.delete(n);
+      if(!previous || previous.id!==pad.id){
+        menuHeld.set(pad.index,new controllers.MenuLatch());
+        padMotion.delete(pad.index);
+      }
+      padPrevious.set(pad.index,{id:pad.id,down:current});
+      const held=menuHeld.get(pad.index);
+      held.update(pad,current,inMenu||!!modal);
       const x=pad.axes[0]||0,y=pad.axes[1]||0;
       const axis=Math.abs(x)>Math.abs(y)?x:y;
       const nav=padMotion.get(pad.index)||{direction:0,repeatAt:0};
       const analog=Math.abs(axis)>(nav.direction ? .34 : .55)?Math.sign(axis):0;
       const dir=current[12]||current[14]?-1:current[13]||current[15]?1:analog;
-      if(dir || current.some((v,n)=>v&&!before[n])){
+      const vertical=current[12]||current[13]||(!current[14]&&!current[15]&&Math.abs(y)>=Math.abs(x));
+      const direction=vertical?dir*2:dir;
+      const steering=!inMenu && !held.stick && Math.hypot(x,y)>.2;
+      const activity=(direction && direction!==nav.direction) || (steering && !nav.steering) || current.some((v,n)=>v&&!before[n]);
+      if(activity){
         const first=!document.body.classList.contains('pad-mode');
+        const changed=activePadId!==pad.id;
+        activePadId=pad.id;
         document.body.classList.add('pad-mode');
-        if(first && (!match||modal) && !menuChoices().includes(document.activeElement))
-          (body.querySelector('[data-main]')||menuChoices()[0])?.focus({preventScroll:true});
-      }
-      if(!match || modal){
-        for(const n of [0,1,2,3,4,5,9])if(current[n])held.add(n);
-        const choices=menuChoices();
-        if(dir && (dir!==nav.direction || now>=nav.repeatAt)){
-          const vertical=current[12]||current[13]||(!current[14]&&!current[15]&&Math.abs(y)>=Math.abs(x));
-          if(choices.length)moveMenu(choices,dir,vertical);
-          nav.repeatAt=now+(dir===nav.direction?185:380);
+        if(inMenu && (first||changed))syncPadHints();
+        if(first && inMenu){
+          const choices=menuChoices();
+          if(!choices.includes(document.activeElement))
+            (choices.find(el=>el.hasAttribute('data-main'))||choices[0])?.focus({preventScroll:true});
         }
-        if(modal && edge(1))back();
-        else if((edge(0)||edge(9)) && choices.length){
+      }
+      if(inMenu && !menuActionTaken){
+        const choices=menuChoices();
+        if(dir && (direction!==nav.direction || now>=nav.repeatAt)){
+          if(choices.length){moveMenu(choices,dir,vertical);menuActionTaken=true;}
+          nav.repeatAt=now+(direction===nav.direction?185:380);
+        }
+        if(modal && edge(buttons.throw)){back();menuActionTaken=true;}
+        else if(modal==='pause' && edge(buttons.pause)){
+          seats.claim(pad,match.mode);resume();menuActionTaken=true;
+        }
+        else if((edge(buttons.jump)||edge(buttons.pause)) && choices.length){
+          lastMenuConfirmIndex=pad.index;menuActionTaken=true;
+          if(modal==='pause')seats.claim(pad,match.mode);
           if(modal==='initials' && document.activeElement?.matches('[data-letter]'))focusMenu(choices,1);
           else (choices.includes(document.activeElement)?document.activeElement:choices[0]).click();
         }
-      }else if(match.status==='playing'){
-        if(i===1 && edge(9) && match.mode==='solo')match.join();
-        else if(edge(9))pause();
-        else if(edge(8))match.swap();
+      }else if(!inMenu && !modal && match.status==='playing'){
+        if(edge(buttons.pause) && match.mode==='solo' && seats.slotOf(pad)!==0){
+          seats.bind(1,pad);match.join();
+        }else if(activity){
+          const slot=seats.claim(pad,match.mode);
+          if(slot>=0 && edge(buttons.pause))pause();
+          else if(slot===0 && (edge(buttons.swap)||edge(buttons.stickClick)))match.swap();
+        }
       }
-      nav.direction=dir;padMotion.set(pad.index,nav);
+      nav.direction=direction;nav.steering=steering;padMotion.set(pad.index,nav);
     }
     for(const id of padPrevious.keys())if(!pads.some(p=>p.index===id)){
       padPrevious.delete(id);padMotion.delete(id);menuHeld.delete(id);
@@ -563,8 +680,7 @@
       if(noticeTime>0){noticeTime-=dt;if(noticeTime<=0)$('event-note').hidden=true;}
       hitStop=Math.max(0,hitStop-dt);
       if(hitStop===0){
-        const split=match.mode==='coop'&&pads.length===1;
-        const inputs=[inputFor(0,split?null:pads[0]),inputFor(1,split?pads[0]:pads[1])];
+        const inputs=[inputFor(0,seats.get(0,pads)),inputFor(1,seats.get(1,pads))];
         accumulator=Math.min(.11,accumulator+dt);
         while(accumulator>=1/60 && match.status==='playing' && hitStop===0){
           match.step(1/60,inputs);accumulator-=1/60;
@@ -605,6 +721,7 @@
   });
   panel.addEventListener('cancel',event=>{event.preventDefault();back();});
   window.addEventListener('keydown',event=>{
+    lastMenuConfirmIndex=null;
     document.body.classList.remove('pad-mode');
     if(expandedInWindow && !modal && event.code==='Escape'){
       event.preventDefault();toggleFullscreen();return;
@@ -620,10 +737,11 @@
     if(event.code==='Escape'||event.code==='KeyP'){if(!event.repeat)pause();return;}
     if(event.code==='KeyQ'){if(!event.repeat)match.swap();return;}
     if(event.code==='Digit2'){if(!event.repeat)match.join();return;}
+    if(event.repeat && !pressed.has(event.code))return;
     pressed.add(event.code);
   });
   window.addEventListener('keyup',event=>pressed.delete(event.code));
-  window.addEventListener('pointerdown',()=>document.body.classList.remove('pad-mode'),{passive:true});
+  window.addEventListener('pointerdown',()=>{lastMenuConfirmIndex=null;document.body.classList.remove('pad-mode');},{passive:true});
   window.addEventListener('blur',clearInput);
   document.addEventListener('visibilitychange',()=>{if(document.hidden && match && !modal && match.status==='playing')pause();});
   for(const btn of $('touch-controls').querySelectorAll('button')){

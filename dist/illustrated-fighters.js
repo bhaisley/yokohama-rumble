@@ -158,6 +158,8 @@
           ['shot','rail','blink','ring','leap'].includes(move?.type)?'special':'attack';
         frame=p<.13?'windup':p>.84?'idle':strike;reach=Math.sin(p*Math.PI)*.055;
         lean=.048*Math.sin(p*Math.PI);stretch=.022*Math.sin(p*tau);
+      } else if (action==='airborne') {
+        frame='hurt'; lean=-.035;
       } else if (action==='hurt'||action==='down') {frame=action;lean=-.045*(1-p);}
     } else switch (action) {
       case 'walk': {
@@ -180,12 +182,24 @@
         break;
       }
       case 'kick': {
+        if (state.launcher) {
+          frame=p<.30?'chamber':p<.72?(little?'airkick':'frontkick'):'land';
+          const lift=Math.sin(p*Math.PI);
+          lean=-.042*lift; stretch=.036*lift; reach=.065*lift;
+          break;
+        }
         if (p < 0.29 || (p > 0.67 && p < 0.90)) frame = 'chamber';
         else if (p <= 0.67) frame = state.aerial ? 'airkick' : state.variant % 2 ? 'frontkick' : 'sidekick';
         else frame = state.aerial && airborne ? 'jump' : 'land';
         const snap = Math.sin(Math.PI * Math.min(1, Math.max(0, (p - 0.20) / 0.58)));
         lean = -0.022 * snap;
         stretch = 0.012 * snap; reach = 0.11 * snap;
+        break;
+      }
+      case 'throw': {
+        frame=p<.22?'guard':p<.40?'windup':p<.72?'cross':'land';
+        const release=Math.sin(Math.PI*Math.min(1,Math.max(0,(p-.24)/.62)));
+        lean=-.043+.10*release; stretch=-.032+.052*release; reach=.13*release;
         break;
       }
       case 'jump':

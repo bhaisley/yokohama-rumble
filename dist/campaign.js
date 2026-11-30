@@ -23,12 +23,20 @@
     a.t = 0;
     a.duration = seconds;
     a.activeHit = false;
+    a.launcher = false;
   }
   function distance(a, b) { return Math.hypot(a.x - b.x, (a.z - b.z) * 1.2); }
+  function liftable(e) {
+    return !e.dead && !e.vanished && !e.flight && e.y < .08 && !opponents[e.kind].boss && e.kind !== 'brute';
+  }
 
   class Match {
     constructor({ stage = 0, mode = 'solo', lead = 'preston', score = 0, difficulty = 'normal',
-      ranks = {}, knockouts = {}, charges = {}, runId } = {}) {
+      ranks = {}, knockouts = {}, charges = {}, runId, practice = false } = {}) {
+      this.practice = practice;
+      this.drills = new Set();
+      this.trickLabel = '';
+      this.trickUntil = 0;
       this.stage = stage;
       this.data = YR.route[stage];
       this.mode = mode;
@@ -36,8 +44,8 @@
       this.rules = YR.difficulties[this.difficulty];
       this.runId = runId || ('r'+Date.now().toString(36)+Math.random().toString(36).slice(2,8));
       this.lead = lead;
-      this.startingScore = score;
-      this.score = score;
+      this.startingScore = practice ? 0 : score;
+      this.score = this.startingScore;
       this.time = 0;
       this.status = 'playing';
       this.gate = 0;
@@ -73,11 +81,22 @@
         p.hp=p.maxHp=(p.kind==='preston'?98:90)+p.rank*7;
         p.power=clamp(Number(charges?.[p.kind])||0,0,100);
         p.specialHeld=false;p.linkUntil=0;
+        p.punches=0;p.chainUntil=0;p.bufferedStrike='';p.launcher=false;
       }
       if (lead === 'yuki' && mode === 'solo') {
         this.team[0].x = -.70;
         this.team[1].x = 1.05;
       } else if (mode==='solo') this.team[1].x=-.70;
+      if (practice) this.enemies=[this.trainingPartner(1.88,-.36),this.trainingPartner(3.83,-.20)];
+    }
+    trainingPartner(x,z) {
+      const e=actor('zombie',x,z,105);
+      e.homeX=x;e.face=-1;e.swings=0;
+      return e;
+    }
+    showTrick(label,drill) {
+      this.trickLabel=label;this.trickUntil=this.time+1.15;
+      if(this.practice && drill)this.drills.add(drill);
     }
     emit(type, data = {}) { this.events.push({ type, ...data }); }
     get leadIndex() { return this.lead === 'preston' ? 0 : 1; }
@@ -89,6 +108,7 @@
     get charges() { return Object.fromEntries(this.team.map(p=>[p.kind,p.power])); }
     get superReady() { return this.team.every(p=>p.hp>0 && p.power>=100); }
     get right() {
+      if(this.practice)return 6.5;
       return this.inWave ? Math.min(this.data.length, this.data.gates[this.gate] + 4.4) : this.data.length + .25;
     }
     swap() {
@@ -117,13 +137,20 @@
       }
       this.keepTeamTogether(dt);
       for (const enemy of this.enemies) this.updateEnemy(enemy, dt);
+      if(this.practice){
+        for(let i=0;i<this.enemies.length;i++){
+          const e=this.enemies[i];
+          if(e.dead && !e.flight && e.t>=.8)this.enemies[i]=this.trainingPartner(e.homeX,e.homeZ);
+        }
+        return;
+      }
       this.updateDogs(dt);
       this.updateRings(dt);
       this.updateShots(dt);
       if (this.stage === 2) this.updateFlight(dt);
       this.updateFruit(dt);
       this.updateRevives(dt);
-      this.enemies = this.enemies.filter(e => !e.dead || e.t < .75);
+      this.enemies = this.enemies.filter(e => !e.dead || e.flight || e.t < .75);
       if (this.team.every(p => p.hp <= 0)) {
         this.status = 'lost';
         this.emit('lost');
@@ -151,7 +178,7 @@
       }
     }
     clear() {
-      if (this.status !== 'playing') return;
+      if (this.status !== 'playing' || this.practice) return;
       this.score += 500 + this.stage * 100;
       this.status = 'clear';
       for (const hero of this.team) {
@@ -233,6 +260,7 @@
       let tz=clamp(lead.z+f.lane*1.05,-1.44,1.56);
       let target=f.enemy;
       if (rescue) { target=f.enemy=null;tx=lead.x;tz=lead.z; }
+      else if (this.practice) target=f.enemy=null;
       else if (!target || target.dead || this.time>=f.chooseAt || distance(target,lead)>6.1) {
         const focus=this.closest(lead,this.enemies);
         const second=this.closest(p,this.enemies.filter(e=>e!==focus));
@@ -264,7 +292,7 @@
         if (this.rings.some(r=>r.time>=0 && Math.abs(distance(r,p)-r.radius)<.9)) input.jump=true;
         if (Math.abs(target.x-p.x)<1.31 && Math.abs(target.z-p.z)<.59 && p.cooldown<=0) {
           input.x=0;input.z=0;
-          if(Math.abs(target.x-p.x)>.20 && !['punch','kick','special','super','hurt'].includes(p.action))
+          if(Math.abs(target.x-p.x)>.20 && !['punch','kick','throw','special','super','hurt'].includes(p.action))
             p.face=sign(target.x-p.x);
           if (p.attackCount%3===1) input.kick=true;else input.punch=true;
         }
@@ -311,6 +339,7 @@
       if (target) p.face=sign(target.x-p.x);
       for (const fighter of duo?this.team:[p]) {
         fighter.power=0;fighter.linkUntil=0;fighter.vy=0;fighter.y=0;
+        fighter.punches=0;fighter.bufferedStrike='';
         fighter.invul=duo?1.05:.76;
         fighter.burstHits=new Set();fighter.burstCenter={x,z};fighter.burstLead=fighter===p;
         if (duo && fighter!==p) fighter.face=sign(x-fighter.x);
@@ -337,15 +366,86 @@
       }
       if (phase>=1) act(p,'idle',1);
     }
+    readStrike(a,input) {
+      const tap=input.throw && !a.throwHeld ? 'throw' : input.kick && !a.kickHeld ? 'kick' :
+        input.punch && !a.punchHeld ? 'punch' : '';
+      a.throwHeld=!!input.throw;a.kickHeld=!!input.kick;a.punchHeld=!!input.punch;
+      if(input.guard || a.hp<=0 || a.action==='hurt' || a.action==='special' || a.action==='super'){
+        a.bufferedStrike='';a.punches=0;
+        return;
+      }
+      if(tap){
+        a.bufferedStrike=tap;a.bufferedUntil=this.time+.24;
+        if(tap==='throw')a.throwAim=Math.abs(input.x)>.2 ? sign(input.x) : 0;
+      }else if(this.time>a.bufferedUntil)a.bufferedStrike='';
+    }
+    startStrike(a,strike,dx) {
+      a.bufferedStrike='';
+      const aerial=a.y>.02;
+      if(strike==='throw'){
+        if(aerial)return;
+        a.punches=0;
+        const nearby=this.enemies.filter(e=>!e.vanished && Math.abs(e.x-a.x)<=1.16 && Math.abs(e.z-a.z)<=.66);
+        const target=this.closest(a,nearby.filter(liftable));
+        act(a,'throw',target ? .39 : .25);
+        if(target){
+          a.face=a.throwAim || sign(target.x-a.x);
+          this.sendAirborne(target,a,true);
+          this.hurtEnemy(target,15+a.rank*2,a.face,true,a);
+          this.emit('toss',{a,target,dir:a.face});
+          this.showTrick('TOSS!','throw');
+        }else if(nearby.some(e=>!e.dead && (opponents[e.kind].boss || e.kind==='brute'))){
+          this.showTrick('TOO HEAVY');
+        }
+        return;
+      }
+      const target=this.closest(a,this.enemies);
+      if(target && distance(a,target)<1.9 && Math.abs(dx)<.15)a.face=sign(target.x-a.x);
+      const kick=strike==='kick', chain=this.time<=a.chainUntil ? a.punches : 0;
+      a.attackCount++;
+      a.variant=(a.attackCount-1)%3;
+      a.aerial=aerial;
+      act(a,strike,(kick ? .48 : .32)*(a.kind==='yuki' ? .82 : 1));
+      a.launcher=kick && !aerial && chain===2;
+      a.punches=!kick && !aerial ? Math.min(chain+1,2) : 0;
+      a.chainUntil=this.time+.92;
+      this.emit('swing',{a,attack:strike});
+    }
+    sendAirborne(e,hero,thrown) {
+      e.flight={owner:hero,lastHitter:hero,swats:0,vx:hero.face*(thrown?5.7:.72),thrown,collides:thrown};
+      e.knock=0;e.y=.095;e.vy=thrown?5.45:6.15;e.face=-hero.face;
+      act(e,'airborne',thrown ? .73 : .83);
+    }
+    hitWithStrike(a,e,kick) {
+      const inFlight=e.flight;
+      if(inFlight && inFlight.swats>=2)return;
+      const launch=a.launcher && liftable(e);
+      const big=kick || a.variant===2;
+      // The launcher puts part of the finisher's damage into the follow-up.
+      const base=launch?8:kick?20:13;
+      const strength=base+a.rank*2+(a.kind==='preston'?2:0)+(a.aerial?6:0);
+      if(launch)this.sendAirborne(e,a,false);
+      this.hurtEnemy(e,strength,a.face,big,a);
+      if(launch){
+        this.showTrick('LAUNCH!','launch');
+      }else if(inFlight){
+        this.showTrick(inFlight.lastHitter!==a?'TEAM JUGGLE!':'AIR JUGGLE!','air');
+        inFlight.lastHitter=a;
+        inFlight.swats++;
+        inFlight.vx=a.face*(kick?1.7:.9);
+        e.vy=Math.max(e.vy,4.25-inFlight.swats*.65);
+      }
+    }
     updateHero(a, input, dt) {
       this.commonTick(a, dt);
+      this.readStrike(a,input);
       if (a.hp <= 0) return;
       if (a.action==='special'||a.action==='super') { this.performSpecial(a,dt);return; }
       a.vy -= 16.5 * dt;
       a.y = Math.max(0, a.y + a.vy * dt);
       if (a.y === 0) a.vy = 0;
       const jumping = a.y > .015;
-      const mobile = !['punch','kick','hurt'].includes(a.action);
+      const mobile = !['punch','kick','throw','hurt'].includes(a.action);
       if (mobile) {
         if (input.jump && !a.jumpHeld && !jumping && !input.guard) {
           a.vy = 5.8; a.y = .03;
@@ -364,17 +464,9 @@
           a.move = Math.min(1,mag);
         }
         a.action = guarding ? 'guard' : a.y > .02 ? 'jump' : a.move ? 'walk' : 'idle';
-        if (!guarding && (input.kick || input.punch)) {
-          const kick = !!input.kick;
-          const target = this.closest(a, this.enemies);
-          if (target && distance(a,target) < 1.9 && Math.abs(dx) < .15) a.face = sign(target.x-a.x);
-          a.attackCount++;
-          a.variant = (a.attackCount-1)%3;
-          a.aerial = a.y > .05;
-          act(a, kick ? 'kick' : 'punch', (kick ? .48 : .32) * (a.kind === 'yuki' ? .82 : 1));
-          this.emit('swing', { a, attack:a.action });
-        }
-      } else if (a.action === 'hurt') {
+        const strike=a.bufferedStrike || (input.kick?'kick':input.punch?'punch':'');
+        if(!guarding && strike)this.startStrike(a,strike,dx);
+      } else if (a.action === 'hurt' || a.action==='throw') {
         if (a.t >= a.duration) act(a,'idle',1);
       } else {
         const kick = a.action === 'kick';
@@ -384,10 +476,8 @@
           const range = (kick ? 1.55 : 1.24) + (a.kind === 'preston' ? .14 : 0) + (a.aerial ? .18 : 0);
           for (const e of this.enemies) {
             const dx = (e.x-a.x) * a.face;
-            if (e.dead || e.vanished || Math.abs(e.y-a.y)>1.12 || dx < -.49 || dx > range || Math.abs(e.z-a.z) > (kick ? .83 : .73)) continue;
-            const big = kick || a.variant === 2;
-            const strength = (kick ? 20 : 13) + a.rank*2 + (a.kind === 'preston' ? 2 : 0) + (a.aerial ? 6 : 0);
-            this.hurtEnemy(e, strength, a.face, big, a);
+            if (e.dead || e.vanished || Math.abs(e.y-a.y)>(e.flight?1.65:1.12) || dx < -.49 || dx > range || Math.abs(e.z-a.z) > (kick ? .83 : .73)) continue;
+            this.hitWithStrike(a,e,kick);
           }
         }
         if (a.t >= a.duration) {
@@ -403,26 +493,31 @@
       if (e.dead || e.vanished) return;
       const spec=opponents[e.kind];
       e.hp=Math.max(0,e.hp-damage);
-      e.knock=direction*(spec.boss?.65:big?3.65:1.90);
+      if(!e.flight)e.knock=direction*(spec.boss?.65:big?3.65:1.90);
       this.combo++;this.comboTime=1.6;
-      this.score+=10+Math.min(10,this.combo)*2;
-      if(!dog)this.dogPower=Math.min(100,this.dogPower+(big?15:12));
+      if(this.practice)e.returnAt=this.time+.85;
+      else{
+        this.score+=10+Math.min(10,this.combo)*2;
+        if(!dog)this.dogPower=Math.min(100,this.dogPower+(big?15:12));
+      }
       if(this.team.includes(source) && source.action!=='special' && source.action!=='super') {
         source.power=Math.min(100,source.power+(big?12:9));
         const partner=this.team.find(p=>p!==source);
         if(partner.hp>0)partner.power=Math.min(100,partner.power+3);
       }
       if(e.hp===0){
-        e.dead=true;e.y=0;e.vanished=false;
-        act(e,'down',.7);
-        this.score+=spec.points;this.defeated++;
-        if(!spec.boss)this.dropFruit(e);
+        e.dead=true;e.vanished=false;
+        if(!e.flight){e.y=0;act(e,'down',.7);}
+        if(!this.practice){
+          this.score+=spec.points;this.defeated++;
+          if(!spec.boss)this.dropFruit(e);
+        }
       }else if(spec.boss){
         if(!e.enraged && e.hp<=e.maxHp*.5){
           e.enraged=true;
           this.emit('enrage',{a:e});
         }
-      }else if(e.action!=='attack' && (e.action!=='windup' || (big && e.t>e.duration*.28))){
+      }else if(!e.flight && e.action!=='attack' && (e.action!=='windup' || (big && e.t>e.duration*.28))){
         e.y=0;e.vanished=false;
         act(e,'hurt',big?.23:.16);
         e.cooldown=Math.max(e.cooldown,.22);
@@ -526,10 +621,41 @@
         act(e,'idle',1);
       }
     }
+    updateAirborne(e,dt) {
+      const flight=e.flight;
+      e.x=clamp(e.x+flight.vx*dt,this.left-.25,this.right+.35);
+      flight.vx*=Math.exp(-.46*dt);
+      e.vy-=16*dt;e.y+=e.vy*dt;
+      if(flight.collides && e.y>.12){
+        const direction=sign(flight.vx);
+        for(const other of this.enemies){
+          if(other===e || other.dead || other.vanished || (other.x-e.lastX)*direction<-.15)continue;
+          if(Math.abs(other.x-e.x)>.67 || Math.abs(other.z-e.z)>.71 || Math.abs(other.y-e.y)>1.45)continue;
+          flight.collides=false;
+          this.hurtEnemy(other,14+flight.owner.rank*2,direction,true,flight.owner);
+          this.showTrick('CROWD HIT!');
+          break;
+        }
+      }
+      if(e.y<=0){
+        e.flight=null;e.y=0;e.vy=0;e.cooldown=.45;
+        act(e,e.dead?'down':'hurt',e.dead ? .7 : .24);
+      }
+    }
     updateEnemy(e,dt) {
       this.commonTick(e,dt);
+      if(e.flight){this.updateAirborne(e,dt);return;}
       if(e.dead)return;
       if(e.action==='hurt'){if(e.t>=e.duration)act(e,'idle',1);return;}
+      if(this.practice){
+        const returning=this.time>=(e.returnAt||0) && Math.hypot(e.x-e.homeX,e.z-e.homeZ)>.035;
+        e.move=returning ? .65 : 0;e.action=returning?'walk':'idle';
+        if(returning){
+          if(Math.abs(e.homeX-e.x)>.04)e.face=sign(e.homeX-e.x);
+          e.x=moveToward(e.x,e.homeX,1.9*dt);e.z=moveToward(e.z,e.homeZ,1.4*dt);
+        }else e.face=sign(this.team[this.leadIndex].x-e.x);
+        return;
+      }
       if(e.action==='windup'){
         if(e.t>=e.duration){
           e.startX=e.x;e.startZ=e.z;
@@ -576,7 +702,7 @@
       this.shots=this.shots.filter(s=>s.age<s.life && s.x>this.left-5 && s.x<this.right+7 && Math.abs(s.z)<4.4);
     }
     hurtHero(p, damage, e) {
-      if (p.hp <= 0 || p.invul > 0) return;
+      if (this.practice || p.hp <= 0 || p.invul > 0) return;
       if (p.action === 'guard') {
         p.invul = .35;
         this.emit('block',{ a:p, dir:sign(p.x-e.x) });
@@ -586,6 +712,7 @@
       p.knock = sign(p.x-e.x)*2.6;
       p.invul = this.difficulty==='hard'?.76:.89;
       p.revive = 0;
+      p.bufferedStrike='';p.punches=0;
       act(p,p.hp > 0 ? 'hurt' : 'down',p.hp > 0 ? .25 : 1);
       if (!p.hp) { p.y=0;p.vy=0;p.knockedOut=true; }
       this.emit('hurt',{ a:p, dir:sign(p.x-e.x) });

@@ -54,6 +54,7 @@
           <div class="cover-buttons">
             <button id="solo" class="button primary"><svg><use href="#i-play"/></svg><span>Play solo</span></button>
             <button id="coop" class="button secondary"><svg><use href="#i-team"/></svg><span>Local co-op</span></button>
+            <button id="practice" class="practice-link" aria-label="Practice dojo">Practice dojo</button>
           </div>
         </div>
         <span class="cover-jp" lang="ja">横浜ランブル</span>
@@ -78,13 +79,14 @@
         <div class="boss-bar" id="boss-bar" hidden><span></span><i><b></b></i></div>
         <div id="stage-intro" class="stage-intro" hidden><span></span><strong></strong><small></small></div>
         <div id="event-note" class="event-note" hidden></div>
-        <div id="combo" class="combo" hidden><strong></strong><span>HIT COMBO</span></div>
+        <div id="combo" class="combo" hidden><strong></strong><span>HIT COMBO</span><b id="move-callout" hidden></b></div>
+        <div id="dojo-drill" class="dojo-drill" aria-live="polite" aria-atomic="true" hidden><strong></strong><span></span></div>
         <div class="battle-bottom"><div class="dog-meter" id="dog-meter"><svg><use href="#i-paw"/></svg><div><span>CORGI RUSH</span><i><b></b></i></div></div><div id="objective" class="objective"></div><button id="pause" class="ingame-pause" aria-label="Pause game"><svg><use href="#i-pause"/></svg></button></div>
       </div>
       <div class="game-foot"><span id="place-line"></span><span class="keyboard-foot" id="playing-controls"></span></div>
       <div id="touch-controls" aria-label="Player one touch controls">
         <div class="dpad"><button data-input="up" aria-label="Move up">▲</button><button data-input="left" aria-label="Move left">◀</button><button data-input="right" aria-label="Move right">▶</button><button data-input="down" aria-label="Move down">▼</button></div>
-        <div class="touch-actions"><button data-input="guard">Guard</button><button data-input="jump">Jump</button><button data-input="punch">Punch</button><button data-input="kick">Kick</button><button data-input="special">Special</button><button data-input="super">Team super</button></div>
+        <div class="touch-actions"><button data-input="guard">Guard</button><button data-input="jump">Jump</button><button data-input="punch">Punch</button><button data-input="kick">Kick</button><button data-input="throw">Throw</button><button data-input="special">Special</button><button data-input="super">Team super</button></div>
       </div>
     </main>
   </div>
@@ -100,6 +102,6 @@
   <script src="art/foes/marquee.js"></script><script src="art/foes/baron.js"></script><script src="art/foes/tengu.js"></script>
   <script src="art/foes/conductor.js"></script><script src="art/foes/boss.js"></script><script src="art/foes/items.js"></script>
   <script src="illustrated-fighters.js"></script><script src="fighters.js"></script><script src="stages.js"></script>
-  <script src="audio/power-cues.js"></script><script src="audio/audio.js"></script><script src="encounter-art.js"></script><script src="arena.js"></script><script src="leaderboard.js"></script><script src="arcade.js"></script>
+  <script src="audio/power-cues.js"></script><script src="audio/audio.js"></script><script src="encounter-art.js"></script><script src="arena.js"></script><script src="leaderboard.js"></script><script src="controllers.js"></script><script src="arcade.js"></script>
 </body>
 </html>
